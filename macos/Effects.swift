@@ -3,7 +3,7 @@ import AppKit
 // MARK: - Partículas (pequenos efeitos que sobem e somem)
 
 enum ParticleKind {
-    case heart, zzz, note, sparkle, steam, crumb, confetti, exclaim, drop
+    case heart, zzz, note, sparkle, steam, crumb, confetti, exclaim, drop, arrow
 }
 
 struct Particle {
@@ -67,6 +67,13 @@ enum Effects {
             case .confetti:
                 NSColor(calibratedHue: p.hue, saturation: 0.7, brightness: 1, alpha: 1).setFill()
                 NSBezierPath(rect: NSRect(x: c.x, y: c.y, width: s, height: s * 0.5)).fill()
+            case .arrow:
+                // setinha para cima: "levanta!"
+                let green = NSColor(calibratedRed: 0.30, green: 0.80, blue: 0.50, alpha: 1)
+                green.setFill()
+                NSBezierPath(rect: NSRect(x: c.x - s * 0.12, y: c.y - s * 0.45, width: s * 0.24, height: s * 0.5)).fill()
+                Owl.triangle(NSPoint(x: c.x - s * 0.35, y: c.y), NSPoint(x: c.x, y: c.y + s * 0.45),
+                             NSPoint(x: c.x + s * 0.35, y: c.y)).fill()
             case .exclaim:
                 text("!", at: c, size: s, color: NSColor(calibratedRed: 1, green: 0.55, blue: 0.1, alpha: 1))
             case .drop:
@@ -119,6 +126,84 @@ enum Effects {
         p.line(to: NSPoint(x: c.x - k, y: c.y + k))
         p.close()
         return p
+    }
+
+    // MARK: Presentes e faixa do foco (desenhados por cima da coruja, acompanhando os movimentos)
+
+    static func drawAccessory(_ accessory: Accessory, g: Geo) {
+        switch accessory {
+        case .none:
+            break
+        case .bow:   // laço na base da orelha esquerda
+            NSColor(calibratedRed: 0.98, green: 0.42, blue: 0.58, alpha: 1).setFill()
+            Owl.triangle(g.P(0.36, 0.84), g.P(0.27, 0.90), g.P(0.27, 0.78)).fill()
+            Owl.triangle(g.P(0.36, 0.84), g.P(0.45, 0.90), g.P(0.45, 0.78)).fill()
+            NSColor(calibratedRed: 0.88, green: 0.28, blue: 0.45, alpha: 1).setFill()
+            Owl.oval(g.R(0.332, 0.812, 0.056, 0.056)).fill()
+        case .scarf:   // cachecol listrado com uma ponta caindo
+            let red = NSColor(calibratedRed: 0.85, green: 0.25, blue: 0.25, alpha: 1)
+            let band = NSBezierPath()
+            band.move(to: g.P(0.24, 0.35))
+            band.curve(to: g.P(0.76, 0.35), controlPoint1: g.P(0.41, 0.317), controlPoint2: g.P(0.59, 0.317))
+            band.line(to: g.P(0.76, 0.27))
+            band.curve(to: g.P(0.24, 0.27), controlPoint1: g.P(0.59, 0.237), controlPoint2: g.P(0.41, 0.237))
+            band.close()
+            red.setFill()
+            band.fill()
+            let tail = NSBezierPath()
+            tail.move(to: g.P(0.58, 0.29)); tail.line(to: g.P(0.67, 0.29))
+            tail.line(to: g.P(0.70, 0.10)); tail.line(to: g.P(0.61, 0.09)); tail.close()
+            tail.fill()
+            let stripe = NSBezierPath()
+            stripe.lineWidth = 0.012 * g.s
+            stripe.lineCapStyle = .round
+            for x in [0.34, 0.44, 0.56, 0.66] as [CGFloat] {
+                stripe.move(to: g.P(x, 0.33)); stripe.line(to: g.P(x, 0.26))
+            }
+            stripe.move(to: g.P(0.605, 0.15)); stripe.line(to: g.P(0.69, 0.155))
+            NSColor(calibratedRed: 1, green: 0.92, blue: 0.85, alpha: 1).setStroke()
+            stripe.stroke()
+        case .glasses:   // óculos redondos em volta dos olhos
+            let frame = NSBezierPath()
+            frame.appendOval(in: g.R(0.21, 0.45, 0.30, 0.30))
+            frame.appendOval(in: g.R(0.49, 0.45, 0.30, 0.30))
+            NSColor(calibratedRed: 0.8, green: 0.9, blue: 1, alpha: 0.12).setFill()
+            frame.fill()
+            frame.move(to: g.P(0.21, 0.64)); frame.line(to: g.P(0.15, 0.68))
+            frame.move(to: g.P(0.79, 0.64)); frame.line(to: g.P(0.85, 0.68))
+            frame.lineWidth = 0.018 * g.s
+            frame.lineCapStyle = .round
+            NSColor(calibratedRed: 0.15, green: 0.12, blue: 0.10, alpha: 1).setStroke()
+            frame.stroke()
+        case .crown:   // coroa entre as orelhas
+            let crown = NSBezierPath()
+            let pts: [(CGFloat, CGFloat)] = [(0.39, 0.83), (0.61, 0.83), (0.62, 0.97), (0.56, 0.90), (0.50, 0.99),
+                                             (0.44, 0.90), (0.38, 0.97)]
+            crown.move(to: g.P(pts[0].0, pts[0].1))
+            for (x, y) in pts.dropFirst() { crown.line(to: g.P(x, y)) }
+            crown.close()
+            NSColor(calibratedRed: 0.95, green: 0.78, blue: 0.25, alpha: 1).setFill()
+            crown.fill()
+            NSColor(calibratedRed: 0.85, green: 0.2, blue: 0.35, alpha: 1).setFill()
+            Owl.oval(g.R(0.48, 0.85, 0.04, 0.04)).fill()
+        }
+    }
+
+    /// Faixa na testa durante o foco (pomodoro).
+    static func drawHeadband(g: Geo) {
+        let band = NSBezierPath()
+        band.move(to: g.P(0.26, 0.80))
+        band.curve(to: g.P(0.74, 0.80), controlPoint1: g.P(0.42, 0.833), controlPoint2: g.P(0.58, 0.833))
+        band.line(to: g.P(0.74, 0.75))
+        band.curve(to: g.P(0.26, 0.75), controlPoint1: g.P(0.58, 0.783), controlPoint2: g.P(0.42, 0.783))
+        band.close()
+        // pontas do nó caindo do lado direito
+        band.move(to: g.P(0.73, 0.79)); band.line(to: g.P(0.86, 0.74)); band.line(to: g.P(0.84, 0.70))
+        band.line(to: g.P(0.73, 0.76)); band.close()
+        band.move(to: g.P(0.73, 0.78)); band.line(to: g.P(0.83, 0.66)); band.line(to: g.P(0.80, 0.64))
+        band.line(to: g.P(0.72, 0.75)); band.close()
+        NSColor(calibratedRed: 0.88, green: 0.20, blue: 0.20, alpha: 1).setFill()
+        band.fill()
     }
 
     // MARK: Estrelinhas da tontura

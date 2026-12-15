@@ -86,6 +86,8 @@ final class OwlView: NSView {
         xf.translateX(by: -anchor.x, yBy: -anchor.y)
         xf.concat()
         Owl.draw(in: r, pose: a.pose, gem: gem)
+        Effects.drawAccessory(a.wearing, g: Geo(r))
+        if a.focusing { Effects.drawHeadband(g: Geo(r)) }
         if let prop = a.prop, prop == .partyHat {
             Effects.drawProp(prop, g: Geo(r), phase: a.propPhase)
         }
@@ -165,8 +167,8 @@ final class OwlView: NSView {
         }
         let p = downPoint
         let r = owlRect
-        // pedindo água: qualquer clique nela faz beber junto
-        if r.contains(p) && animator.waterClick() {
+        // pedindo água ou alongar: qualquer clique nela responde ("bebi" / "fiz!")
+        if r.contains(p) && (animator.waterClick() || animator.stretchClick()) {
             needsDisplay = true
             return
         }
