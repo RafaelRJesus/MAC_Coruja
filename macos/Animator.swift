@@ -14,6 +14,8 @@ enum Activity: Equatable {
     case startle, headPat, tickle, dizzy      // reações a você
     case doze, welcomeBack                    // você saiu / voltou
     case water, drink                         // lembrete de água
+    case stretch                              // levantar e alongar
+    case celebrate                            // fim do foco ou presente novo
 }
 
 /// Animação de horário: toca uma vez por dia, num minuto sorteado dentro da janela.
@@ -61,6 +63,12 @@ final class OwlAnimator {
     private(set) var activity: Activity = .sleeping
     private(set) var dizzyStars: CGFloat = 0       // estrelinhas girando (0...1)
     private(set) var starAngle: CGFloat = 0
+    private(set) var mood: Mood = .animada
+    private(set) var lastGift: Accessory = .none    // último presente ganho
+    var wearing: Accessory { Settings.accessory }
+    var focusing: Bool { focusEnd != nil }
+    private(set) var focusEnd: Date?
+    private(set) var breakEnd: Date?
 
     // Entrada (preenchida pelo app)
     var awake = false
@@ -71,6 +79,15 @@ final class OwlAnimator {
     var cursorDistance: CGFloat = 99                // distância do mouse até a coruja, em "corujas"
     var cursorSpeed: CGFloat = 0                    // velocidade do mouse, em "corujas" por segundo
     var userIdleSeconds: Double = 0                 // há quanto tempo você não mexe no computador
+    var clock: () -> Date = { Date() }              // relógio (trocável nos testes)
+
+    // Foco (pomodoro), alongar e amizade
+    static let focusMinutes: Double = 25
+    static let breakMinutes: Double = 5
+    static let stretchResetSeconds: Double = 5 * 60   // saiu por 5 min: já descansou, zera o alongar
+    private var stretchActive: Double = 0
+    private var nextFriend: Double = 0
+    private var pendingCelebrate = false
 
     // Reações (ajustáveis depois dos testes)
     static let startleSpeed: CGFloat = 18           // corujas por segundo
@@ -108,6 +125,7 @@ final class OwlAnimator {
 
     init() {
         nextAttention = Double.random(in: 15 * 60...30 * 60)
+        refreshMood(Date())
     }
 
     /// Quadros por segundo de que precisa agora. Parada = poucos quadros (leve).
@@ -137,9 +155,49 @@ final class OwlAnimator {
     func pet() {
         if awake {
             play(.petted)
+            addFriendship(1)
         } else {
             spawnHeart()   // dormindo: só um coraçãozinho, sem acordar
         }
+    }
+
+    // MARK: Foco (pomodoro)
+
+    /// Começa um foco: faixa na testa e nada de animações sorteadas, passeios ou lembretes.
+    func startFocus(minutes: Double = OwlAnimator.focusMinutes) {
+        focusEnd = clock().addingTimeInterval(minutes * 60)
+        breakEnd = nil
+        if interruptible && activity != .idle && activity != .doze { finish() }
+    }
+
+    func stopFocus() {
+        focusEnd = nil
+        breakEnd = nil
+    }
+
+    // MARK: Amizade
+
+    /// Soma pontos de amizade (no máximo uma vez a cada 20 s, para não virar "farm" de cliques).
+    /// Ao passar de 10, 30, 60 e 100 pontos ela ganha um presente, veste e comemora.
+    func addFriendship(_ points: Int, always: Bool = false) {
+        if !always && time < nextFriend { return }
+        nextFriend = time + 20
+        let before = Settings.friendship
+        Settings.friendship = before + points
+        let gift = Accessory.newGift(before: before, after: before + points)
+        if gift != .none {
+            Settings.accessory = gift
+            lastGift = gift
+            if activity == .idle { play(.celebrate) } else { pendingCelebrate = true }
+        }
+    }
+
+    /// Clique durante o lembrete de alongar: "fiz!". Devolve true se o clique foi usado.
+    func stretchClick() -> Bool {
+        guard activity == .stretch, once("fiz", true) else { return false }
+        spawnHeart()
+        addFriendship(1, always: true)
+        return true
     }
 
     /// Cafuné: clique entre as orelhas.
@@ -148,6 +206,7 @@ final class OwlAnimator {
             spawnHeart()
         } else if interruptible {
             play(.headPat)
+            addFriendship(1)
         }
     }
 
@@ -178,6 +237,7 @@ final class OwlAnimator {
             bellyTurns.removeAll()
             nextTickle = time + 10
             play(.tickle)
+            addFriendship(1)
         }
     }
 
@@ -190,6 +250,7 @@ final class OwlAnimator {
     func waterClick() -> Bool {
         guard activity == .water else { return false }
         play(.drink)
+        addFriendship(2, always: true)
         return true
     }
 
@@ -253,13 +314,30 @@ final class OwlAnimator {
         case .welcomeBack: return 2.2
         case .water: return 20
         case .drink: return 2.6
+        case .stretch: return 9
+        case .celebrate: return 3
         }
     }
 
     private func finish() {
+        if awake && pendingCelebrate {
+            pendingCelebrate = false
+            play(.celebrate)
+            return
+        }
+        // pausa do foco: descansa no ninho até o fim da pausa
+        let now = clock()
+        if awake, let b = breakEnd, now < b, activity != .nest {
+            play(.nest, duration: b.timeIntervalSince(now))
+            return
+        }
         if awake {
             activity = .idle
-            nextRandom = time + Double.random(in: 20...90)
+            switch mood {
+            case .animada: nextRandom = time + Double.random(in: 12...45)
+            case .preguicosa: nextRandom = time + Double.random(in: 40...120)
+            case .curiosa: nextRandom = time + Double.random(in: 20...70)
+            }
         } else {
             activity = .sleeping
         }
@@ -273,12 +351,12 @@ final class OwlAnimator {
         time += dt
         checkClock()
         checkInteractions(dt)
-        if awake && activity == .idle && time >= nextRandom { pickRandom() }
+        if awake && activity == .idle && time >= nextRandom && !focusing { pickRandom() }
 
         let current = activity
         let t = time - started
         let p = duration > 0 ? CGFloat(min(1, t / duration)) : 0
-        let baseLid: CGFloat = evening ? 0.3 : 0
+        let baseLid: CGFloat = (evening ? 0.3 : 0) + (mood == .preguicosa ? 0.12 : 0)
 
         var pose = Pose()
         pose.lid = awake ? baseLid : 1
@@ -465,7 +543,10 @@ final class OwlAnimator {
             every(3) {
                 spawn(.zzz, at: CGPoint(x: 0.68, y: 0.80), vel: CGVector(dx: 0.05, dy: 0.08), life: 2.4, size: 0.07)
             }
-            if dozeFromAway ? (userIdleSeconds < 2) : (p >= 1) { play(.welcomeBack) }
+            if dozeFromAway ? (userIdleSeconds < 2) : (p >= 1) {
+                play(.welcomeBack)
+                if dozeFromAway { addFriendship(1, always: true) }   // ela gosta que você voltou
+            }
 
         case .welcomeBack:   // você voltou: acorda assustada e comemora
             pose.wide = 1 - smooth(0, 0.2, p)
@@ -488,6 +569,38 @@ final class OwlAnimator {
             }
             // ignorou: pergunta de novo em 15 minutos
             if p >= 1 { activeSeconds = max(0, Double(max(5, Settings.waterMinutes)) * 60 - 15 * 60) }
+
+        case .stretch:   // levantar e alongar
+            if p < 0.3 {
+                // primeiro chama: pula olhando para você, com setinhas para cima ("levanta!")
+                off.y = 0.06 * abs(sin(p / 0.3 * 3 * .pi))
+                pose.look = CGPoint(x: 0, y: 0.5)
+                pose.wide = 0.3
+                every(0.35) {
+                    spawn(.arrow, at: CGPoint(x: CGFloat.random(in: 0.25...0.75), y: 0.95),
+                          vel: CGVector(dx: 0, dy: 0.3), life: 0.9, size: 0.12)
+                }
+            } else {
+                // depois alonga: asas para cima, estica o corpo e balança de um lado para o outro
+                let k = smooth(0.3, 0.4, p) * (1 - smooth(0.92, 1, p))
+                pose.wing = k
+                squash += 0.14 * k
+                tilt = 10 * k * sin((p - 0.3) / 0.7 * 4 * .pi)
+                pose.lid = max(baseLid, 0.6 * k)
+                pose.beakOpen = 0.4 * bump(p, 0.35, 0.55)
+                if p > 0.92 { pose.happy = true }
+            }
+
+        case .celebrate:   // fim do foco ou presente novo
+            pose.happy = true
+            off.y = 0.07 * abs(sin(p * 3 * .pi))
+            pose.wing = 0.6 * abs(sin(p * 3 * .pi))
+            every(0.1) { if p < 0.7 { spawnConfetti() } }
+            if once("s", p > 0.2) {
+                spawnSparkle()
+                spawnSparkle()
+                spawnHeart()
+            }
 
         case .drink:     // bebe junto
             prop = .water
@@ -531,11 +644,35 @@ final class OwlAnimator {
     // MARK: Reações a você (conferidas a cada quadro, são só comparações)
 
     private func checkInteractions(_ dt: Double) {
+        let now = clock()
+        // foco terminou: comemora, ganha amizade e começa a pausa
+        if let fe = focusEnd, now >= fe {
+            focusEnd = nil
+            breakEnd = now.addingTimeInterval(OwlAnimator.breakMinutes * 60)
+            addFriendship(3, always: true)
+            if awake { play(.celebrate) }
+            return
+        }
+        if let be = breakEnd, now >= be { breakEnd = nil }
+
         guard awake else { return }
+
+        // levantar e alongar: conta o tempo de atividade; se você saiu por 5 min, já descansou
+        if userIdleSeconds >= OwlAnimator.stretchResetSeconds {
+            stretchActive = 0
+        } else if userIdleSeconds < 60 {
+            stretchActive += dt
+        }
+        if Settings.stretchOn && !focusing && activity == .idle
+            && stretchActive >= Double(max(5, Settings.stretchMinutes)) * 60 {
+            stretchActive = 0
+            play(.stretch)
+            return
+        }
 
         // lembrete de água: conta só o tempo em que você está mexendo no computador
         if userIdleSeconds < 60 { activeSeconds += dt }
-        if Settings.waterOn && activity == .idle && activeSeconds >= Double(max(5, Settings.waterMinutes)) * 60 {
+        if Settings.waterOn && !focusing && activity == .idle && activeSeconds >= Double(max(5, Settings.waterMinutes)) * 60 {
             activeSeconds = 0
             play(.water)
             return
@@ -565,11 +702,19 @@ final class OwlAnimator {
             play(.puppy)
             return
         }
+        // o humor do dia muda o peso de cada animação
+        let weights: (Double, Double, Double)
+        switch mood {
+        case .animada: weights = (2.0, 0.6, 1.0)
+        case .preguicosa: weights = (0.6, 3.0, 0.8)
+        case .curiosa: weights = (1.0, 1.0, 2.5)
+        }
+        let (energy, lazy, curious) = weights
         var options: [(Activity, Double)] = [
-            (.lookAround, 3), (.hoot, 2), (.flap, 2), (.hop, 1.5), (.nest, 1),
-            (.yawn, evening ? 2 : 0.3),
+            (.lookAround, 3 * curious), (.hoot, 2 * energy), (.flap, 2 * energy), (.hop, 1.5 * energy),
+            (.nest, 1 * lazy), (.yawn, (evening ? 2 : 0.3) * lazy),
         ]
-        if Settings.walkingOn && canWalk?() == true { options.append((.walking, 2.5)) }
+        if Settings.walkingOn && canWalk?() == true { options.append((.walking, 2.5 * max(energy, curious) / lazy)) }
         options.removeAll { $0.0 == lastRandom }
 
         let total = options.reduce(0) { $0 + $1.1 }
@@ -595,6 +740,7 @@ final class OwlAnimator {
         let day = Calendar.current.ordinality(of: .day, in: .era, for: now) ?? 0
         if day != scheduleDay {
             scheduleDay = day
+            refreshMood(now)
             buildSchedule(weekday: Calendar.current.component(.weekday, from: now))
         }
 
@@ -607,7 +753,7 @@ final class OwlAnimator {
             }
         }
 
-        guard Settings.scheduleOn, awake, activity == .idle else { return }
+        guard Settings.scheduleOn, awake, activity == .idle, !focusing else { return }
         let m = Settings.minutesNow(now)
         for item in schedule where m >= item.fireAt && m <= item.end && !Settings.playedToday(item.key) {
             Settings.markPlayedToday(item.key)
@@ -628,6 +774,17 @@ final class OwlAnimator {
             item.fireAt = Int.random(in: item.start...max(item.start, item.end - 10))  // minuto sorteado
             return item
         }
+    }
+
+    /// Sorteia o humor uma vez por dia (fica salvo, então não muda ao reabrir o app).
+    private func refreshMood(_ now: Date) {
+        let c = Calendar.current.dateComponents([.year, .month, .day], from: now)
+        let day = "\(c.year ?? 0)-\(c.month ?? 0)-\(c.day ?? 0)"
+        if Settings.moodDay != day {
+            Settings.mood = Int.random(in: 0...2)
+            Settings.moodDay = day
+        }
+        mood = Mood(rawValue: Settings.mood) ?? .animada
     }
 
     // MARK: Utilitários de tempo
