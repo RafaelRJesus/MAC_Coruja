@@ -36,6 +36,10 @@ struct Pose {
     var wing: CGFloat = 0         // 0...1 asas levantadas
     var step: CGFloat = 0         // -1...1 passinho (levanta um pé)
     var beakOpen: CGFloat = 0     // 0...1 bico aberto (piar, bocejar, comer)
+    var wide: CGFloat = 0         // 0...1 olhos arregalados (susto)
+    var fluff: CGFloat = 0        // 0...1 penas arrepiadas (susto)
+    var dizzy: CGFloat = 0        // 0...1 olhos em espiral (tontura)
+    var spin: CGFloat = 0         // ângulo da espiral, em radianos
 
     static let awake = Pose()
     static let asleep = Pose(lid: 1)
@@ -71,6 +75,11 @@ enum Owl {
     }
 
     /// Barriga: fazer carinho.
+    /// Cabeça, entre as orelhas: cafuné.
+    static func headArea(in r: NSRect) -> NSRect {
+        Geo(r).R(0.42, 0.74, 0.16, 0.14)
+    }
+
     static func bellyArea(in r: NSRect) -> NSRect {
         Geo(r).R(0.32, 0.10, 0.36, 0.30)
     }
@@ -98,6 +107,9 @@ enum Owl {
         // asas (giram para fora quando levantadas)
         drawWing(g, left: true, lift: pose.wing)
         drawWing(g, left: false, lift: pose.wing)
+
+        // penas arrepiadas (susto): pontinhas saindo do contorno do corpo
+        if pose.fluff > 0.02 { drawFluff(g, pose.fluff) }
 
         // corpo e barriga
         body.setFill()
@@ -149,7 +161,38 @@ enum Owl {
         path.fill()
     }
 
-    static func drawEye(_ inner: NSRect, _ g: Geo, _ pose: Pose) {
+    static func drawFluff(_ g: Geo, _ amount: CGFloat) {
+        // contorno do corpo: centro (0.5, 0.47), raios (0.32, 0.40)
+        func at(_ a: CGFloat, _ grow: CGFloat) -> NSPoint {
+            g.P(0.5 + 0.32 * grow * cos(a), 0.47 + 0.40 * grow * sin(a))
+        }
+        dark.setFill()
+        for i in 0..<11 {
+            let a = CGFloat(-25 + i * 23) * .pi / 180   // de -25° a 205°: laterais e topo
+            triangle(at(a - 0.09, 0.97), at(a, 1 + 0.16 * amount), at(a + 0.09, 0.97)).fill()
+        }
+    }
+
+    /// Espiral girando no lugar da íris (tontura).
+    static func drawDizzyEye(_ inner: NSRect, _ g: Geo, _ spin: CGFloat) {
+        let c = NSPoint(x: inner.midX, y: inner.midY)
+        let maxR = inner.width * 0.38
+        let path = NSBezierPath()
+        for i in 0...48 {
+            let t = CGFloat(i) / 48
+            let ang = spin + t * 4 * .pi   // duas voltas
+            let pt = NSPoint(x: c.x + cos(ang) * maxR * t, y: c.y + sin(ang) * maxR * t)
+            if i == 0 { path.move(to: pt) } else { path.line(to: pt) }
+        }
+        path.lineWidth = 0.016 * g.s
+        path.lineCapStyle = .round
+        path.lineJoinStyle = .round
+        dark.setStroke()
+        path.stroke()
+    }
+
+    static func drawEye(_ innerRect: NSRect, _ g: Geo, _ pose: Pose) {
+        var inner = innerRect
         // olhinhos de alegria: ^^
         if pose.happy {
             body.setFill(); oval(inner).fill()
@@ -180,15 +223,25 @@ enum Owl {
             return
         }
 
-        // olho aberto (íris e pupila maiores na carinha de filhote)
+        // olho aberto (íris e pupila maiores na carinha de filhote, menores no susto)
+        if pose.wide > 0.01 {
+            inner = inner.insetBy(dx: -0.025 * g.s * pose.wide, dy: -0.025 * g.s * pose.wide)
+        }
         NSColor.white.setFill(); oval(inner).fill()
-        let irisInset = 0.18 - pose.puppy * 0.07
+
+        // tontura: espiral no lugar da íris
+        if pose.dizzy > 0.5 {
+            drawDizzyEye(inner, g, pose.spin)
+            return
+        }
+
+        let irisInset = 0.18 - pose.puppy * 0.07 + pose.wide * 0.10
         var ir = inner.insetBy(dx: inner.width * irisInset, dy: inner.height * irisInset)
         let shift = inner.width * 0.11
         ir = ir.offsetBy(dx: pose.look.x * shift, dy: pose.look.y * shift)
         iris.setFill(); oval(ir).fill()
 
-        let pupilInset = 0.25 - pose.puppy * 0.13
+        let pupilInset = 0.25 - pose.puppy * 0.13 + pose.wide * 0.08
         let pupil = ir.insetBy(dx: ir.width * pupilInset, dy: ir.height * pupilInset)
         NSColor.black.setFill(); oval(pupil).fill()
 
