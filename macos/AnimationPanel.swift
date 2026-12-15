@@ -116,8 +116,8 @@ final class AnimationPanelController: NSViewController {
         focusButton.title = focusing ? "Parar o foco" : "Começar foco (25 min)"
         moodLabel.stringValue = "Humor de hoje: \(app?.animator.mood.title ?? "")"
         let points = Settings.friendship
-        if let (item, missing) = Accessory.next(points) {
-            friendshipLabel.stringValue = "Amizade: \(points) ♥ · próximo presente: \(item.title) em \(missing)"
+        if let next = Accessory.next(points) {
+            friendshipLabel.stringValue = "Amizade: \(points) ♥ · próximo presente: \(next.0.title) em \(next.1)"
         } else {
             friendshipLabel.stringValue = "Amizade: \(points) ♥ · ganhou todos os presentes!"
         }
