@@ -169,7 +169,7 @@ enum Owl {
         dark.setFill()
         for i in 0..<11 {
             let a = CGFloat(-25 + i * 23) * .pi / 180   // de -25° a 205°: laterais e topo
-            triangle(at(a - 0.09, 0.97), at(a, 1 + 0.16 * amount), at(a + 0.09, 0.97)).fill()
+            triangle(at(a - 0.12, 0.95), at(a, 1 + 0.26 * amount), at(a + 0.12, 0.95)).fill()
         }
     }
 
