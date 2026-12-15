@@ -3,7 +3,7 @@ import AppKit
 // MARK: - Partículas (pequenos efeitos que sobem e somem)
 
 enum ParticleKind {
-    case heart, zzz, note, sparkle, steam, crumb, confetti
+    case heart, zzz, note, sparkle, steam, crumb, confetti, exclaim, drop
 }
 
 struct Particle {
@@ -23,6 +23,7 @@ enum Prop {
     case bowl       // almoço
     case cookie     // lanche da tarde
     case partyHat   // sexta-feira
+    case water      // lembrete de água
 }
 
 enum Effects {
@@ -66,6 +67,14 @@ enum Effects {
             case .confetti:
                 NSColor(calibratedHue: p.hue, saturation: 0.7, brightness: 1, alpha: 1).setFill()
                 NSBezierPath(rect: NSRect(x: c.x, y: c.y, width: s, height: s * 0.5)).fill()
+            case .exclaim:
+                text("!", at: c, size: s, color: NSColor(calibratedRed: 1, green: 0.55, blue: 0.1, alpha: 1))
+            case .drop:
+                let blue = NSColor(calibratedRed: 0.35, green: 0.65, blue: 1, alpha: 1)
+                blue.setFill()
+                Owl.oval(NSRect(x: c.x - s * 0.35, y: c.y - s * 0.5, width: s * 0.7, height: s * 0.7)).fill()
+                Owl.triangle(NSPoint(x: c.x - s * 0.3, y: c.y - s * 0.05), NSPoint(x: c.x, y: c.y + s * 0.5),
+                             NSPoint(x: c.x + s * 0.3, y: c.y - s * 0.05)).fill()
             }
         }
     }
@@ -110,6 +119,19 @@ enum Effects {
         p.line(to: NSPoint(x: c.x - k, y: c.y + k))
         p.close()
         return p
+    }
+
+    // MARK: Estrelinhas da tontura
+
+    static func drawDizzyStars(g: Geo, amount: CGFloat, angle: CGFloat) {
+        guard amount > 0.01 else { return }
+        withAlpha(amount) {
+            NSColor(calibratedRed: 1, green: 0.85, blue: 0.2, alpha: 1).setFill()
+            for i in 0..<3 {
+                let a = angle + CGFloat(i) * 2 * .pi / 3
+                star(center: g.P(0.5 + 0.30 * cos(a), 0.95 + 0.06 * sin(a)), size: 0.09 * g.s).fill()
+            }
+        }
     }
 
     // MARK: Sol (nasce atrás da coruja e se põe atrás dela)
@@ -219,6 +241,20 @@ enum Effects {
                 Owl.oval(g.R(x, y, 0.02, 0.02)).fill()
             }
             NSGraphicsContext.restoreGraphicsState()
+        case .water:
+            // copinho na asa esquerda; ao beber (phase 0→1) sobe até o bico
+            let glass = g.R(0.12 + 0.26 * phase, 0.22 + 0.12 * phase, 0.12, 0.16)
+            let round = 0.015 * g.s
+            NSColor(calibratedRed: 0.85, green: 0.95, blue: 1, alpha: 0.75).setFill()
+            NSBezierPath(roundedRect: glass, xRadius: round, yRadius: round).fill()
+            let level = glass.height * (0.6 - 0.35 * phase)   // a água baixa enquanto ela bebe
+            NSColor(calibratedRed: 0.35, green: 0.65, blue: 1, alpha: 0.9).setFill()
+            NSBezierPath(rect: NSRect(x: glass.minX + 0.01 * g.s, y: glass.minY + 0.01 * g.s,
+                                      width: glass.width - 0.02 * g.s, height: level)).fill()
+            let rim = NSBezierPath(roundedRect: glass, xRadius: round, yRadius: round)
+            rim.lineWidth = 0.008 * g.s
+            NSColor(calibratedWhite: 1, alpha: 0.9).setStroke()
+            rim.stroke()
         case .partyHat:
             // chapeuzinho de festa entre as orelhas
             let hat = Owl.triangle(g.P(0.40, 0.83), g.P(0.60, 0.83), g.P(0.52, 1.05))
