@@ -1,0 +1,22 @@
+# Compila a Coruja num Mac do GitHub a cada envio, para pegar erros antes de instalar.
+name: Compilar
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  compilar:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compilar a coruja
+        working-directory: macos
+        run: swiftc -O -swift-version 5 *.swift -o Coruja -framework AppKit -framework IOKit
+
+      - name: Gerar o ícone (confere que o app roda)
+        working-directory: macos
+        run: ./Coruja --export-icon /tmp/icone.png && test -s /tmp/icone.png
