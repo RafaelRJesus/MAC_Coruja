@@ -11,6 +11,9 @@ enum Activity: Equatable {
     case hoot, flap, yawn, lookAround, hop    // aleatórias
     case nest                                 // descansar no ninho
     case coffee, lunch, snack, party          // por horário
+    case startle, headPat, tickle, dizzy      // reações a você
+    case doze, welcomeBack                    // você saiu / voltou
+    case water, drink                         // lembrete de água
 }
 
 /// Animação de horário: toca uma vez por dia, num minuto sorteado dentro da janela.
@@ -56,6 +59,8 @@ final class OwlAnimator {
     private(set) var propPhase: CGFloat = 0
     private(set) var particles: [Particle] = []
     private(set) var activity: Activity = .sleeping
+    private(set) var dizzyStars: CGFloat = 0       // estrelinhas girando (0...1)
+    private(set) var starAngle: CGFloat = 0
 
     // Entrada (preenchida pelo app)
     var awake = false
@@ -63,6 +68,23 @@ final class OwlAnimator {
     var dragging = false
     var moveWindow: ((CGFloat) -> Bool)?            // move a janela; false = bateu na borda
     var canWalk: (() -> Bool)?
+    var cursorDistance: CGFloat = 99                // distância do mouse até a coruja, em "corujas"
+    var cursorSpeed: CGFloat = 0                    // velocidade do mouse, em "corujas" por segundo
+    var userIdleSeconds: Double = 0                 // há quanto tempo você não mexe no computador
+
+    // Reações (ajustáveis depois dos testes)
+    static let startleSpeed: CGFloat = 18           // corujas por segundo
+    static let startleDistance: CGFloat = 1.3       // corujas
+    static let awaySeconds: Double = 10 * 60        // sem atividade para ela cochilar
+    private var nextStartle: Double = 0
+    private var nextTickle: Double = 0
+    private var nextDizzy: Double = 0
+    private var clicks: [Double] = []
+    private var bellyTurns: [Double] = []
+    private var lastBellyX: CGFloat?
+    private var bellyDir = 0
+    private var dozeFromAway = false
+    private var activeSeconds: Double = 0           // tempo com você ativo, para o lembrete de água
 
     // Relógio interno
     private var time: Double = 0
@@ -95,6 +117,7 @@ final class OwlAnimator {
         case .idle: return particles.isEmpty ? 12 : 20
         case .sleeping: return 8
         case .nest: return 10
+        case .doze: return 8
         default: return 30
         }
     }
@@ -119,7 +142,70 @@ final class OwlAnimator {
         }
     }
 
+    /// Cafuné: clique entre as orelhas.
+    func headPat() {
+        if !awake {
+            spawnHeart()
+        } else if interruptible {
+            play(.headPat)
+        }
+    }
+
+    /// Clique no corpo ou na barriga. Muitos cliques seguidos deixam a coruja tonta.
+    /// Devolve true se ela ficou tonta (o clique não deve fazer mais nada).
+    @discardableResult
+    func registerClick() -> Bool {
+        clicks.append(time)
+        clicks.removeAll { time - $0 > 1.5 }
+        guard awake, Settings.reactToMouse, clicks.count >= 5, time >= nextDizzy else { return false }
+        clicks.removeAll()
+        nextDizzy = time + 30
+        play(.dizzy)
+        return true
+    }
+
+    /// Mouse passando sobre a barriga sem clicar (x de 0 a 1). Vai e volta = cócegas.
+    func bellyHover(_ x: CGFloat) {
+        guard awake, Settings.reactToMouse else { return }
+        if let last = lastBellyX, abs(x - last) > 0.02 {
+            let dir = x > last ? 1 : -1
+            if bellyDir != 0 && dir != bellyDir { bellyTurns.append(time) }
+            bellyDir = dir
+        }
+        lastBellyX = x
+        bellyTurns.removeAll { time - $0 > 1.5 }
+        if bellyTurns.count >= 3 && time >= nextTickle && interruptible && activity != .tickle {
+            bellyTurns.removeAll()
+            nextTickle = time + 10
+            play(.tickle)
+        }
+    }
+
+    func bellyLeave() {
+        lastBellyX = nil
+        bellyDir = 0
+    }
+
+    /// Clique enquanto ela pede água: bebe junto. Devolve true se o clique foi usado.
+    func waterClick() -> Bool {
+        guard activity == .water else { return false }
+        play(.drink)
+        return true
+    }
+
+    /// Animações que um carinho ou um susto podem interromper (as de horário, não).
+    private var interruptible: Bool {
+        switch activity {
+        case .idle, .hoot, .flap, .lookAround, .hop, .yawn, .nest, .puppy, .walking,
+             .petted, .headPat, .tickle, .startle, .doze, .welcomeBack:
+            return true
+        default:
+            return false
+        }
+    }
+
     func play(_ a: Activity, duration d: Double? = nil) {
+        if a == .doze && d == nil { dozeFromAway = false }   // pelo menu: cochilo curto
         activity = a
         started = time
         fired.removeAll()
@@ -159,6 +245,14 @@ final class OwlAnimator {
         case .lunch: return 9
         case .snack: return 8
         case .party: return 6
+        case .startle: return 1.6
+        case .headPat: return 1.6
+        case .tickle: return 1.8
+        case .dizzy: return 3
+        case .doze: return 6
+        case .welcomeBack: return 2.2
+        case .water: return 20
+        case .drink: return 2.6
         }
     }
 
@@ -178,8 +272,10 @@ final class OwlAnimator {
     func update(_ dt: Double) {
         time += dt
         checkClock()
+        checkInteractions(dt)
         if awake && activity == .idle && time >= nextRandom { pickRandom() }
 
+        let current = activity
         let t = time - started
         let p = duration > 0 ? CGFloat(min(1, t / duration)) : 0
         let baseLid: CGFloat = evening ? 0.3 : 0
@@ -194,6 +290,7 @@ final class OwlAnimator {
         var nestTarget: CGFloat = awake ? 0 : 1
         var prop: Prop?
         var propPhase: CGFloat = 0
+        var stars: CGFloat = 0
 
         switch activity {
         case .idle:
@@ -322,10 +419,86 @@ final class OwlAnimator {
             off.y = 0.06 * abs(sin(p * 4 * .pi))
             pose.wing = 0.5 * abs(sin(p * 4 * .pi))
             every(0.12) { if p < 0.8 { spawnConfetti() } }
+
+        case .startle:   // susto: olhos arregalados, penas arrepiadas, pulinho e "!"
+            let k = 1 - smooth(0.5, 1, p)
+            pose.wide = k
+            pose.fluff = k
+            pose.lid = 0
+            if p < 0.25 { off.y = 0.08 * sin(p / 0.25 * .pi) }
+            squash += 0.06 * bump(p, 0, 0.25)
+            if once("!", true) {
+                spawn(.exclaim, at: CGPoint(x: 0.80, y: 0.95), vel: CGVector(dx: 0, dy: 0.15), life: 1.0, size: 0.18)
+            }
+
+        case .headPat:   // cafuné: fecha os olhos e inclina a cabeça
+            pose.happy = true
+            tilt = 8 * smooth(0, 0.2, p) * (1 - smooth(0.8, 1, p))
+            squash -= 0.05 * bump(p, 0, 0.5)
+            if once("h", p > 0.3) { spawnHeart() }
+
+        case .tickle:    // cócegas: se contorce rindo
+            let fade = 1 - smooth(0.8, 1, p)
+            let wiggle = CGFloat(sin(time * 22))
+            let flutter = CGFloat(abs(sin(time * 11)))
+            pose.happy = true
+            tilt = 9 * wiggle * fade
+            off.y = 0.02 * abs(wiggle) * fade
+            pose.wing = 0.3 * flutter * fade
+            pose.beakOpen = 0.5 * flutter * fade
+            if once("h", p > 0.5) { spawnHeart() }
+
+        case .dizzy:     // tontura: olhos em espiral, balança e estrelinhas
+            let k = smooth(0, 0.1, p) * (1 - smooth(0.85, 1, p))
+            let sway = CGFloat(sin(time * 3))
+            pose.dizzy = k
+            pose.spin = CGFloat(time * 8)
+            tilt = 10 * k * sway
+            off.x = 0.03 * k * sway
+            stars = k
+
+        case .doze:      // você saiu: cochila sentada, a cabeça cai devagar
+            pose.lid = 0.88
+            tilt = 7 * CGFloat(sin(time * 0.8))
+            off.y = -0.02
+            squash = 1 + 0.02 * CGFloat(sin(time * 1.2))
+            every(3) {
+                spawn(.zzz, at: CGPoint(x: 0.68, y: 0.80), vel: CGVector(dx: 0.05, dy: 0.08), life: 2.4, size: 0.07)
+            }
+            if dozeFromAway ? (userIdleSeconds < 2) : (p >= 1) { play(.welcomeBack) }
+
+        case .welcomeBack:   // você voltou: acorda assustada e comemora
+            pose.wide = 1 - smooth(0, 0.2, p)
+            pose.lid = 0
+            pose.happy = p > 0.25
+            off.y = 0.07 * abs(sin(smooth(0.25, 1, p) * 2 * .pi))
+            pose.wing = 0.6 * bump(p, 0.25, 0.9)
+            if once("piu", p > 0.3) {
+                spawn(.note, at: CGPoint(x: 0.62, y: 0.55), vel: CGVector(dx: 0.14, dy: 0.18), life: 1.6, size: 0.15)
+            }
+
+        case .water:     // lembrete: segura o copinho e pula pedindo atenção
+            prop = .water
+            pose.look = CGPoint(x: 0, y: 0.3)
+            pose.puppy = 0.4
+            let c4 = t.truncatingRemainder(dividingBy: 4)
+            if c4 < 1.2 { off.y = 0.05 * CGFloat(abs(sin(c4 / 1.2 * 2 * .pi))) }
+            every(1.2) {
+                spawn(.drop, at: CGPoint(x: 0.18, y: 0.50), vel: CGVector(dx: 0, dy: 0.10), life: 1.0, size: 0.05)
+            }
+            // ignorou: pergunta de novo em 15 minutos
+            if p >= 1 { activeSeconds = max(0, Double(max(5, Settings.waterMinutes)) * 60 - 15 * 60) }
+
+        case .drink:     // bebe junto
+            prop = .water
+            propPhase = smooth(0, 0.3, p) * (1 - smooth(0.8, 1, p))
+            pose.lid = max(baseLid, 0.7 * propPhase)
+            pose.happy = p > 0.85
+            if once("h", p > 0.8) { spawnHeart() }
         }
 
         // piscadas (às vezes duplas)
-        if awake && !pose.happy && pose.lid < 0.9 {
+        if awake && !pose.happy && pose.lid < 0.9 && pose.wide < 0.3 && pose.dizzy < 0.1 {
             if time >= nextBlink {
                 blinkEnd = time + 0.13
                 nextBlink = time + (Double.random(in: 0...1) < 0.15 ? 0.35 : Double.random(in: 2.5...6.5))
@@ -338,18 +511,50 @@ final class OwlAnimator {
             pose.wing = max(pose.wing, 0.4 + 0.4 * abs(CGFloat(sin(time * 16))))
         }
 
-        if duration > 0 && t >= duration { finish() }
+        // só termina se a animação não trocou neste quadro (ex.: cochilo virou "você voltou")
+        if activity == current && duration > 0 && t >= duration { finish() }
 
         nest += (nestTarget - nest) * CGFloat(min(1, dt * 4))
         sunSpin += CGFloat(dt) * 0.4
         self.pose = pose
         self.offset = off
+        self.dizzyStars = stars
+        self.starAngle = CGFloat(time * 3)
         self.tilt = tilt
         self.squash = squash
         self.sun = sun
         self.prop = prop
         self.propPhase = propPhase
         updateParticles(CGFloat(dt))
+    }
+
+    // MARK: Reações a você (conferidas a cada quadro, são só comparações)
+
+    private func checkInteractions(_ dt: Double) {
+        guard awake else { return }
+
+        // lembrete de água: conta só o tempo em que você está mexendo no computador
+        if userIdleSeconds < 60 { activeSeconds += dt }
+        if Settings.waterOn && activity == .idle && activeSeconds >= Double(max(5, Settings.waterMinutes)) * 60 {
+            activeSeconds = 0
+            play(.water)
+            return
+        }
+
+        // você saiu: cochila (e comemora quando você voltar)
+        if Settings.noticeAway && userIdleSeconds >= OwlAnimator.awaySeconds && (activity == .idle || activity == .nest) {
+            dozeFromAway = true
+            play(.doze, duration: 0)
+            return
+        }
+
+        // susto: mouse passou rápido bem perto
+        if Settings.reactToMouse && time >= nextStartle && cursorSpeed > OwlAnimator.startleSpeed
+            && cursorDistance < OwlAnimator.startleDistance && interruptible
+            && activity != .startle && activity != .doze {
+            nextStartle = time + 120
+            play(.startle)
+        }
     }
 
     // MARK: Escolha aleatória (imprevisível, sem repetir a última)
