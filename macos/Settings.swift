@@ -102,6 +102,28 @@ extension Settings {
         set { defaults.set(newValue, forKey: "scheduleOn") }
     }
 
+    /// Susto, cócegas e tontura.
+    static var reactToMouse: Bool {
+        get { bool("reactToMouse", true) }
+        set { defaults.set(newValue, forKey: "reactToMouse") }
+    }
+
+    /// Cochilar quando você sai e comemorar quando volta.
+    static var noticeAway: Bool {
+        get { bool("noticeAway", true) }
+        set { defaults.set(newValue, forKey: "noticeAway") }
+    }
+
+    /// Lembrete de água e de quanto em quanto tempo de atividade (minutos).
+    static var waterOn: Bool {
+        get { bool("waterOn", true) }
+        set { defaults.set(newValue, forKey: "waterOn") }
+    }
+    static var waterMinutes: Int {
+        get { defaults.object(forKey: "waterMinutes") as? Int ?? 60 }
+        set { defaults.set(newValue, forKey: "waterMinutes") }
+    }
+
     static var size: OwlSize {
         get { OwlSize(rawValue: defaults.object(forKey: "size") as? Int ?? 0) ?? .small }
         set { defaults.set(newValue.rawValue, forKey: "size") }
