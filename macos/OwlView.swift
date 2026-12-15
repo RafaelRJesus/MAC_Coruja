@@ -45,6 +45,14 @@ final class OwlView: NSView {
 
     var rightEarRect: NSRect { Owl.rightEarArea(in: owlRect) }
     var leftEarRect: NSRect { Owl.leftEarArea(in: owlRect) }
+    var headRect: NSRect { Owl.headArea(in: owlRect) }
+
+    /// Centro da coruja na tela (mesma unidade do NSEvent.mouseLocation), para medir o mouse.
+    var owlCenterOnScreen: NSPoint? {
+        guard let w = window else { return nil }
+        let r = owlRect
+        return w.convertPoint(toScreen: convert(NSPoint(x: r.midX, y: r.midY), to: nil))
+    }
 
     /// Centro dos olhos na tela (para a coruja olhar para o mouse).
     var eyesCenterOnScreen: NSPoint? {
@@ -97,6 +105,31 @@ final class OwlView: NSView {
         for p in a.particles {
             Effects.draw(p, g: base)
         }
+        Effects.drawDizzyStars(g: Geo(r), amount: a.dizzyStars, angle: a.starAngle)
+    }
+
+    // MARK: Mouse passando por cima (cócegas)
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        for area in trackingAreas { removeTrackingArea(area) }
+        addTrackingArea(NSTrackingArea(rect: bounds,
+                                       options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                                       owner: self, userInfo: nil))
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        let p = convert(event.locationInWindow, from: nil)
+        let belly = Owl.bellyArea(in: owlRect)
+        if belly.contains(p) {
+            animator.bellyHover((p.x - belly.minX) / belly.width)   // vai e volta = cócegas
+        } else {
+            animator.bellyLeave()
+        }
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        animator.bellyLeave()
     }
 
     // MARK: Mouse
@@ -132,15 +165,25 @@ final class OwlView: NSView {
         }
         let p = downPoint
         let r = owlRect
-        if rightEarRect.contains(p) {
+        // pedindo água: qualquer clique nela faz beber junto
+        if r.contains(p) && animator.waterClick() {
+            needsDisplay = true
+            return
+        }
+        if headRect.contains(p) {
+            animator.headPat()
+        } else if rightEarRect.contains(p) {
             onRightEar?(rightEarRect)
         } else if leftEarRect.contains(p) {
             onLeftEar?(leftEarRect)
         } else if Owl.eyeAreas(in: r).contains(where: { $0.contains(p) }) {
             onToggle?()
         } else if Owl.bellyArea(in: r).contains(p) {
-            animator.pet()
+            if !animator.registerClick() { animator.pet() }   // 5 cliques seguidos: tontura
+        } else if r.contains(p) {
+            animator.registerClick()
         }
+        needsDisplay = true
     }
 
     override func resetCursorRects() {
@@ -148,6 +191,7 @@ final class OwlView: NSView {
         for e in Owl.eyeAreas(in: r) { addCursorRect(e, cursor: .pointingHand) }
         addCursorRect(Owl.rightEarArea(in: r), cursor: .pointingHand)
         addCursorRect(Owl.leftEarArea(in: r), cursor: .pointingHand)
+        addCursorRect(Owl.headArea(in: r), cursor: .pointingHand)
     }
 }
 
