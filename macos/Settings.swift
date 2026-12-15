@@ -124,6 +124,36 @@ extension Settings {
         set { defaults.set(newValue, forKey: "waterMinutes") }
     }
 
+    /// Lembrete de levantar e alongar e de quanto em quanto tempo de atividade (minutos).
+    static var stretchOn: Bool {
+        get { bool("stretchOn", true) }
+        set { defaults.set(newValue, forKey: "stretchOn") }
+    }
+    static var stretchMinutes: Int {
+        get { defaults.object(forKey: "stretchMinutes") as? Int ?? 50 }
+        set { defaults.set(newValue, forKey: "stretchMinutes") }
+    }
+
+    /// Pontos de amizade e presente em uso.
+    static var friendship: Int {
+        get { defaults.integer(forKey: "friendship") }
+        set { defaults.set(newValue, forKey: "friendship") }
+    }
+    static var accessory: Accessory {
+        get { Accessory(rawValue: defaults.integer(forKey: "accessory")) ?? .none }
+        set { defaults.set(newValue.rawValue, forKey: "accessory") }
+    }
+
+    /// Humor do dia (sorteado uma vez por dia).
+    static var mood: Int {
+        get { defaults.integer(forKey: "mood") }
+        set { defaults.set(newValue, forKey: "mood") }
+    }
+    static var moodDay: String {
+        get { defaults.string(forKey: "moodDay") ?? "" }
+        set { defaults.set(newValue, forKey: "moodDay") }
+    }
+
     static var size: OwlSize {
         get { OwlSize(rawValue: defaults.object(forKey: "size") as? Int ?? 0) ?? .small }
         set { defaults.set(newValue.rawValue, forKey: "size") }
@@ -160,5 +190,40 @@ extension Settings {
     private static func dayStamp() -> String {
         let c = Calendar.current.dateComponents([.year, .month, .day], from: Date())
         return "\(c.year ?? 0)-\(c.month ?? 0)-\(c.day ?? 0)"
+    }
+}
+
+// MARK: - Humor do dia e presentes da amizade
+
+/// Humor do dia: muda o ritmo e o tipo das animações sorteadas.
+enum Mood: Int {
+    case animada = 0      // mais ativa: pulinhos, asas, passeios
+    case preguicosa = 1   // mais bocejos e ninho, olhos mais baixos
+    case curiosa = 2      // olha mais em volta e passeia mais
+
+    var title: String { ["animada", "preguiçosa", "curiosa"][rawValue] }
+}
+
+/// Presentes que ela ganha com a amizade.
+enum Accessory: Int {
+    case none = 0, bow, scarf, glasses, crown
+
+    var title: String { ["Nenhum", "Laço", "Cachecol", "Óculos", "Coroa"][rawValue] }
+
+    /// Pontos de amizade necessários para cada presente.
+    static let gifts: [(Accessory, Int)] = [(.bow, 10), (.scarf, 30), (.glasses, 60), (.crown, 100)]
+
+    static func unlocked(_ points: Int) -> [Accessory] {
+        gifts.filter { points >= $0.1 }.map { $0.0 }
+    }
+
+    /// Próximo presente e quantos pontos faltam (nil = já ganhou todos).
+    static func next(_ points: Int) -> (Accessory, Int)? {
+        gifts.first { points < $0.1 }.map { ($0.0, $0.1 - points) }
+    }
+
+    /// Presente liberado ao passar de "antes" para "depois" pontos.
+    static func newGift(before: Int, after: Int) -> Accessory {
+        gifts.first { before < $0.1 && after >= $0.1 }?.0 ?? .none
     }
 }
