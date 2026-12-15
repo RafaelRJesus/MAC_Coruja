@@ -12,6 +12,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let animator = OwlAnimator()
     lazy var owl = OwlView(animator: animator, owlSize: Settings.size.points)
     let keeper = KeepAwake()
+    private let idle = IdleTracker()
+    private var lastCursor: NSPoint?
     var tickTimer: Timer?
     var deadline: Date?
     let toggleItem = NSMenuItem(title: "Acordar a coruja", action: #selector(toggle), keyEquivalent: "")
@@ -150,11 +152,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             animator.mouseLook = CGPoint(x: dx / d * k, y: dy / d * k)
         }
 
+        updateUserInputs(dt)
         animator.update(dt)
         owl.needsDisplay = true
 
         let want = animator.desiredFPS
         if want != currentFPS { setFPS(want) }
+    }
+
+    /// Passa ao animador o tempo sem atividade e a distância e velocidade do mouse.
+    private func updateUserInputs(_ dt: Double) {
+        let now = ProcessInfo.processInfo.systemUptime
+        animator.userIdleSeconds = idle.update(lastInput: now - IdleTracker.secondsSinceLastInput(),
+                                               lastPing: keeper.lastPing, now: now)
+
+        guard let center = owl.owlCenterOnScreen, dt > 0 else { return }
+        let size = max(1, owl.owlSize)
+        let m = NSEvent.mouseLocation
+        func dist(_ a: NSPoint) -> CGFloat { hypot(a.x - center.x, a.y - center.y) / size }
+        var distance = dist(m)
+        var speed: CGFloat = 0
+        if let last = lastCursor {
+            distance = min(distance, dist(last))   // passou rápido: confere os dois pontos
+            speed = hypot(m.x - last.x, m.y - last.y) / size / CGFloat(dt)
+        }
+        lastCursor = m
+        animator.cursorDistance = distance
+        animator.cursorSpeed = speed
     }
 
     @objc private func occlusionChanged() {
