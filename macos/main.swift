@@ -17,6 +17,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var tickTimer: Timer?
     var deadline: Date?
     let toggleItem = NSMenuItem(title: "Acordar a coruja", action: #selector(toggle), keyEquivalent: "")
+    let focusItem = NSMenuItem(title: "Começar foco (25 min)", action: #selector(toggleFocus), keyEquivalent: "")
+    private var nextStatus: TimeInterval = 0
     let onTopItem = NSMenuItem(title: "Sempre na frente", action: #selector(toggleOnTop), keyEquivalent: "")
 
     // Laço de animação (taxa de quadros se adapta ao que está acontecendo)
@@ -94,6 +96,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let animItem = NSMenuItem(title: "Animações…", action: #selector(openAnimationsFromMenu), keyEquivalent: "")
         animItem.target = self
         menu.addItem(toggleItem)
+        focusItem.target = self
+        menu.addItem(focusItem)
         menu.addItem(settingsItem)
         menu.addItem(animItem)
         menu.addItem(onTopItem)
@@ -158,6 +162,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let want = animator.desiredFPS
         if want != currentFPS { setFPS(want) }
+
+        // no foco e na pausa, atualiza a contagem na dica uma vez por segundo
+        if now >= nextStatus {
+            nextStatus = now + 1
+            if animator.focusing || animator.breakEnd != nil || focusItem.title != focusMenuText { updateStatus() }
+        }
+    }
+
+    var focusMenuText: String { animator.focusing ? "Parar o foco" : "Começar foco (25 min)" }
+
+    /// Começa ou para o foco (pomodoro). Começar também acorda a coruja.
+    @objc func toggleFocus() {
+        if animator.focusing {
+            animator.stopFocus()
+        } else {
+            guard Settings.animationsOn else { return }   // o foco usa o relógio das animações
+            if !keeper.active { wakeOwl() }
+            animator.startFocus()
+        }
+        updateStatus()
     }
 
     /// Passa ao animador o tempo sem atividade e a distância e velocidade do mouse.
@@ -284,6 +308,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Texto que descreve o estado atual (usado na dica do mouse e no painel).
     var statusText: String {
+        if let fe = animator.focusEnd { return "Foco: \(formatRemaining(fe.timeIntervalSinceNow))" }
+        if let be = animator.breakEnd { return "Pausa: \(formatRemaining(be.timeIntervalSinceNow))" }
         guard keeper.active else { return "Dormindo" }
         guard let d = deadline else { return "Acordada, sem limite" }
         let f = DateFormatter()
@@ -293,6 +319,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func updateStatus() {
         owl.toolTip = statusText
+        focusItem.title = focusMenuText
     }
 
     // MARK: Painéis das orelhas

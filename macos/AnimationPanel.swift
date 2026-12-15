@@ -13,6 +13,13 @@ final class AnimationPanelController: NSViewController {
     private let water = NSButton(checkboxWithTitle: "Lembrete de água", target: nil, action: nil)
     private let waterMinutes = NSPopUpButton()
     private let waterChoices = [30, 45, 60, 90]
+    private let stretch = NSButton(checkboxWithTitle: "Levantar e alongar", target: nil, action: nil)
+    private let stretchMinutes = NSPopUpButton()
+    private let stretchChoices = [30, 45, 50, 60]
+    private let focusButton = NSButton(title: "Começar foco (25 min)", target: nil, action: nil)
+    private let moodLabel = NSTextField(labelWithString: "")
+    private let friendshipLabel = NSTextField(wrappingLabelWithString: "")
+    private let accessoryPopup = NSPopUpButton()
     private let schedule = NSButton(checkboxWithTitle: "Animações por horário (café, almoço, lanche, sol)",
                                     target: nil, action: nil)
     private let sizeControl = NSSegmentedControl(labels: OwlSize.allCases.map { $0.title },
@@ -27,6 +34,7 @@ final class AnimationPanelController: NSViewController {
         ("Festa de sexta", .party), ("Nascer do sol", .sunrise), ("Pôr do sol", .dusk),
         ("Susto", .startle), ("Cafuné", .headPat), ("Cócegas", .tickle), ("Tontura", .dizzy),
         ("Cochilo", .doze), ("Você voltou", .welcomeBack), ("Pedir água", .water),
+        ("Levantar e alongar", .stretch), ("Comemorar", .celebrate),
     ]
 
     override func loadView() {
@@ -45,6 +53,21 @@ final class AnimationPanelController: NSViewController {
         waterMinutes.target = self
         waterMinutes.action = #selector(optionsChanged)
         let waterRow = NSStackView(views: [water, waterMinutes])
+        stretch.target = self
+        stretch.action = #selector(optionsChanged)
+        stretchMinutes.addItems(withTitles: stretchChoices.map { "a cada \($0) min" })
+        stretchMinutes.target = self
+        stretchMinutes.action = #selector(optionsChanged)
+        let stretchRow = NSStackView(views: [stretch, stretchMinutes])
+
+        // foco (pomodoro), humor do dia e amizade
+        focusButton.bezelStyle = .rounded
+        focusButton.target = self
+        focusButton.action = #selector(focusClicked)
+        friendshipLabel.preferredMaxLayoutWidth = 300
+        accessoryPopup.target = self
+        accessoryPopup.action = #selector(accessoryChanged)
+        let accessoryRow = NSStackView(views: [NSTextField(labelWithString: "Usando"), accessoryPopup])
 
         sizeControl.target = self
         sizeControl.action = #selector(sizeChanged)
@@ -60,7 +83,8 @@ final class AnimationPanelController: NSViewController {
         hint.textColor = .secondaryLabelColor
         hint.font = .systemFont(ofSize: 11)
 
-        let stack = NSStackView(views: [header, walking, attention, schedule, mouse, away, waterRow,
+        let stack = NSStackView(views: [header, walking, attention, schedule, mouse, away, waterRow, stretchRow,
+                                        focusButton, moodLabel, friendshipLabel, accessoryRow,
                                         sizeRow, playPopup, hint])
         stack.orientation = .vertical
         stack.alignment = .leading
@@ -86,13 +110,29 @@ final class AnimationPanelController: NSViewController {
         away.state = Settings.noticeAway ? .on : .off
         water.state = Settings.waterOn ? .on : .off
         waterMinutes.selectItem(at: waterChoices.firstIndex(of: Settings.waterMinutes) ?? 2)
+        stretch.state = Settings.stretchOn ? .on : .off
+        stretchMinutes.selectItem(at: stretchChoices.firstIndex(of: Settings.stretchMinutes) ?? 2)
+        let focusing = app?.animator.focusing ?? false
+        focusButton.title = focusing ? "Parar o foco" : "Começar foco (25 min)"
+        moodLabel.stringValue = "Humor de hoje: \(app?.animator.mood.title ?? "")"
+        let points = Settings.friendship
+        if let (item, missing) = Accessory.next(points) {
+            friendshipLabel.stringValue = "Amizade: \(points) ♥ · próximo presente: \(item.title) em \(missing)"
+        } else {
+            friendshipLabel.stringValue = "Amizade: \(points) ♥ · ganhou todos os presentes!"
+        }
+        let unlocked = Accessory.unlocked(points)
+        accessoryPopup.removeAllItems()
+        accessoryPopup.addItems(withTitles: [Accessory.none.title] + unlocked.map { $0.title })
+        accessoryPopup.selectItem(at: (unlocked.firstIndex(of: Settings.accessory) ?? -1) + 1)
         sizeControl.selectedSegment = Settings.size.rawValue
         refreshEnabled()
     }
 
     private func refreshEnabled() {
         let on = master.state == .on
-        for c in [walking, attention, schedule, mouse, away, water, waterMinutes] as [NSControl] { c.isEnabled = on }
+        for c in [walking, attention, schedule, mouse, away, water, waterMinutes, stretch, stretchMinutes,
+                  focusButton] as [NSControl] { c.isEnabled = on }
         playPopup.isEnabled = on
         preferredContentSize = view.fittingSize
     }
@@ -112,6 +152,22 @@ final class AnimationPanelController: NSViewController {
         Settings.waterOn = water.state == .on
         let wi = waterMinutes.indexOfSelectedItem
         if wi >= 0 && wi < waterChoices.count { Settings.waterMinutes = waterChoices[wi] }
+        Settings.stretchOn = stretch.state == .on
+        let si = stretchMinutes.indexOfSelectedItem
+        if si >= 0 && si < stretchChoices.count { Settings.stretchMinutes = stretchChoices[si] }
+    }
+
+    @objc private func focusClicked() {
+        app?.animationPopover.close()
+        app?.toggleFocus()
+    }
+
+    /// Escolhe qual presente ela usa (só os já ganhos aparecem na lista).
+    @objc private func accessoryChanged() {
+        let i = accessoryPopup.indexOfSelectedItem
+        let unlocked = Accessory.unlocked(Settings.friendship)
+        Settings.accessory = (i <= 0 || i > unlocked.count) ? .none : unlocked[i - 1]
+        app?.owl.needsDisplay = true
     }
 
     @objc private func sizeChanged() {
