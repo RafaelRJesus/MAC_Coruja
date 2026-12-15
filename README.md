@@ -18,6 +18,9 @@ mouse, passeia, toma café, almoça e dorme no ninho.
 | Clicar na **orelha direita** (a do brinco) | Quando dormir: temporizador ou horário |
 | Clicar na **orelha esquerda** | Animações: liga/desliga, opções e tamanho |
 | Clicar na **barriga** | Carinho (olhinhos ^^ e corações) |
+| Clicar **entre as orelhas** | Cafuné: ela fecha os olhos e inclina a cabeça |
+| Passar o mouse **indo e voltando** na barriga | Cócegas: ela se contorce rindo |
+| Clicar **5 vezes seguidas** nela | Fica tonta, com olhos em espiral e estrelinhas |
 | Arrastar a coruja | Move pela tela (ela bate as asas) |
 | Botão direito | Menu com tudo isso e "Sair" |
 
@@ -59,6 +62,22 @@ brilhantes e corações.
 | 06:00 | Amanhecer: o sol nasce e ela se espreguiça |
 
 Também dá para ver qualquer animação na hora pelo menu "Ver uma animação agora…".
+
+### Reações a você (orelha esquerda)
+
+![Susto, cafuné, cócegas, tontura, cochilo, você voltou e o lembrete de água](docs/reacoes.png)
+
+Ela percebe o que você faz e reage. Cada uma pode ser desligada no painel:
+
+- **Susto**: o mouse passa muito rápido bem perto e ela arregala os olhos, arrepia as penas e solta um "!".
+- **Cafuné**, **cócegas** e **tontura**: veja a tabela acima.
+- **Você saiu**: depois de 10 minutos sem mexer no computador, ela cochila sentada. Quando você volta,
+  acorda assustada e comemora.
+- **Lembrete de água**: a cada 30, 45, 60 ou 90 minutos de atividade, ela segura um copinho e pede
+  atenção. Clique nela e ela bebe junto; se ignorar, pergunta de novo em 15 minutos.
+
+A tecla que ela aperta para manter o computador acordado não conta como atividade sua, então ela
+percebe quando você saiu de verdade.
 
 ### Leve
 
